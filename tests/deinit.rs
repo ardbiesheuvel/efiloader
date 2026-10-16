@@ -10,6 +10,7 @@ use common::*;
 use core::ffi::c_void;
 use core::ops::Range;
 use core::ptr;
+use efiloader::memorytype::EfiMemoryType;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
@@ -104,4 +105,47 @@ fn deinit_permits_a_new_runtime_to_be_created() {
     assert!(!configuration_table_guids(st).contains(&guid));
     // SAFETY: The EFI runtime and its memory are not used after this point.
     unsafe { destroy_runtime(ram) };
+}
+
+/// Initializes the EFI runtime with `ram` as system RAM
+fn init_with(ram: &Range<usize>) -> Result<&'static efiloader::EfiContext, ()> {
+    let memmap = efiloader::memmap::MemoryMap::new();
+    // SAFETY: The memory is used exclusively as system RAM by the EFI runtime until it is torn
+    // down.
+    unsafe { memmap.declare_memory_region(ram) }.expect("failed to declare system RAM");
+    efiloader::init(None, memmap, Mapper, None::<NoRandom>)
+}
+
+/// If the memory that init() is given does not suffice to create the EFI runtime, init() fails
+/// without panicking when it releases the memory it allocated so far, and without leaving behind a
+/// partially created EFI runtime, which subsequent calls would return.
+#[test]
+fn init_fails_cleanly_if_memory_is_insufficient() {
+    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let (ram, other) = (map_ram(), map_ram());
+
+    let mut failures = 0;
+    for size in (EFI_PAGE_SIZE..=4 << 20).step_by(16 * EFI_PAGE_SIZE) {
+        if init_with(&(ram.start..ram.start + size)).is_err() {
+            failures += 1;
+
+            // The next call creates a new EFI runtime, which uses the memory it is passed
+            let efi = init_with(&other).expect("failed to initialize the EFI runtime");
+            let p = efi
+                .allocate_pool(EfiMemoryType::EfiLoaderData, 16)
+                .expect("failed to allocate pool memory");
+            assert!(other.contains(&(p.as_ptr() as usize)));
+        }
+        // SAFETY: The EFI runtime is not used after this point.
+        unsafe { efiloader::deinit() };
+    }
+    assert!(failures > 0);
+
+    for ram in [ram, other] {
+        // SAFETY: The memory is no longer used, and deinit() does not access it.
+        assert_eq!(
+            unsafe { libc::munmap(ram.start as *mut c_void, ram.len()) },
+            0
+        );
+    }
 }

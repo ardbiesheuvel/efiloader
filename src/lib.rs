@@ -401,28 +401,10 @@ pub fn init(
         return Ok(ctx);
     }
 
-    let conhandle = new_handle();
-    let inp = SimpleTextInput::new(EfiContext::read_byte);
-    let out = SimpleTextOutput::new(EfiContext::write_string);
-
-    let bs = Box::new(BootServices::new());
-
-    let rt = memmap
-        .box_new(EfiRuntimeServicesData, RuntimeServices::new())
-        .or(Err(()))?;
-
-    // The console protocol methods cast the protocol pointers back to the SimpleTextInput and
-    // SimpleTextOutput instances that contain them, so derive the pointers from those.
-    let conin = inp.as_proto_ptr() as *const EfiSimpleTextInput;
-    let conout = out.as_proto_ptr() as *const EfiSimpleTextOutput;
-    let st = memmap
-        .box_new(
-            EfiRuntimeServicesData,
-            SystemTable::new(&*bs, &*rt, conin, conout, conhandle),
-        )
-        .or(Err(()))?;
-
-    let ctx = EfiContext {
+    // Put the context in place before allocating anything from the memory map, as pool
+    // allocations are released via the context, e.g., if a subsequent allocation fails.
+    // SAFETY: no context exists, and so no references to it exist either
+    let ctx: &'static EfiContext = unsafe { &mut *EFI.0.get() }.insert(EfiContext {
         cfgtable: ConfigTableDb::new(),
         protocol_db: RefCell::new(BTreeMap::new()),
         guids: RefCell::new(BTreeMap::new()),
@@ -436,37 +418,17 @@ pub fn init(
         current_image: Cell::new(0),
         current_tpl: Cell::new(TPL_APPLICATION),
 
-        bs: RefCell::new(bs),
-        rt: RefCell::new(rt),
-        st: RefCell::new(st),
-    };
+        bs: RefCell::new(Box::new(BootServices::new())),
+        rt: RefCell::new(PoolBox::empty()),
+        st: RefCell::new(PoolBox::empty()),
+    });
 
-    ctx.install_pinned_protocol(conhandle, inp, ProtocolOwner::Runtime)?;
-    ctx.install_pinned_protocol(conhandle, out, ProtocolOwner::Runtime)?;
-    let memattr = Box::pin(EfiMemoryAttribute::new());
-    ctx.install_pinned_protocol(new_handle(), memattr, ProtocolOwner::Runtime)?;
-    let rng = Box::pin(EfiRng::new());
-    ctx.install_pinned_protocol(new_handle(), rng, ProtocolOwner::Runtime)?;
-
-    let rtprop = ctx
-        .memmap
-        .box_new(
-            EfiACPIReclaimMemory,
-            RtPropertiesTable {
-                version: 1,
-                length: core::mem::size_of::<RtPropertiesTable>() as _,
-                supported_mask: EFI_RT_SUPPORTED_GET_TIME
-                    | EFI_RT_SUPPORTED_SET_TIME
-                    | EFI_RT_SUPPORTED_GET_VARIABLE
-                    | EFI_RT_SUPPORTED_GET_NEXT_VARIABLE_NAME
-                    | EFI_RT_SUPPORTED_RESET_SYSTEM,
-            },
-        )
-        .or(Err(()))?;
-
-    ctx.install_configtable(&EFI_RT_PROPERTIES_TABLE_GUID, rtprop);
-    // SAFETY: no context exists, and so no references to it exist either
-    Ok(unsafe { &mut *EFI.0.get() }.insert(ctx))
+    if ctx.populate().is_err() {
+        // SAFETY: `ctx` is not used after this point, and no EFI images have been loaded yet
+        unsafe { deinit() };
+        return Err(());
+    }
+    Ok(ctx)
 }
 
 /// Tears down the EFI runtime created by [`init`], releasing all memory it allocated from the
@@ -494,6 +456,59 @@ pub unsafe fn deinit() {
 }
 
 impl EfiContext {
+    /// Creates the runtime services table and the system table, and installs the protocols and
+    /// configuration tables that the EFI runtime provides by default.
+    fn populate(&self) -> Result<(), ()> {
+        let conhandle = new_handle();
+        let inp = SimpleTextInput::new(EfiContext::read_byte);
+        let out = SimpleTextOutput::new(EfiContext::write_string);
+
+        let rt = self
+            .memmap
+            .box_new(EfiRuntimeServicesData, RuntimeServices::new())
+            .or(Err(()))?;
+
+        // The console protocol methods cast the protocol pointers back to the SimpleTextInput and
+        // SimpleTextOutput instances that contain them, so derive the pointers from those.
+        let conin = inp.as_proto_ptr() as *const EfiSimpleTextInput;
+        let conout = out.as_proto_ptr() as *const EfiSimpleTextOutput;
+        let st = self
+            .memmap
+            .box_new(
+                EfiRuntimeServicesData,
+                SystemTable::new(&**self.bs.borrow(), &*rt, conin, conout, conhandle),
+            )
+            .or(Err(()))?;
+        self.rt.replace(rt);
+        self.st.replace(st);
+
+        self.install_pinned_protocol(conhandle, inp, ProtocolOwner::Runtime)?;
+        self.install_pinned_protocol(conhandle, out, ProtocolOwner::Runtime)?;
+        let memattr = Box::pin(EfiMemoryAttribute::new());
+        self.install_pinned_protocol(new_handle(), memattr, ProtocolOwner::Runtime)?;
+        let rng = Box::pin(EfiRng::new());
+        self.install_pinned_protocol(new_handle(), rng, ProtocolOwner::Runtime)?;
+
+        let rtprop = self
+            .memmap
+            .box_new(
+                EfiACPIReclaimMemory,
+                RtPropertiesTable {
+                    version: 1,
+                    length: core::mem::size_of::<RtPropertiesTable>() as _,
+                    supported_mask: EFI_RT_SUPPORTED_GET_TIME
+                        | EFI_RT_SUPPORTED_SET_TIME
+                        | EFI_RT_SUPPORTED_GET_VARIABLE
+                        | EFI_RT_SUPPORTED_GET_NEXT_VARIABLE_NAME
+                        | EFI_RT_SUPPORTED_RESET_SYSTEM,
+                },
+            )
+            .or(Err(()))?;
+
+        self.install_configtable(&EFI_RT_PROPERTIES_TABLE_GUID, rtprop);
+        Ok(())
+    }
+
     /// Installs `protocol` onto `handle` on behalf of `owner`. Fails if `handle` already carries
     /// a protocol with the same GUID: existing entries are never replaced, given that this would
     /// free a protocol instance that may still be referenced.
