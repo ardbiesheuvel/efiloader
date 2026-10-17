@@ -342,6 +342,9 @@ pub struct EfiContext {
     bs: RefCell<Box<BootServices>>,
     rt: RefCell<PoolBox<RuntimeServices>>,
     pub(crate) st: RefCell<PoolBox<SystemTable>>,
+
+    /// The top of the stack that images are started on, if provided by the embedder
+    image_stack_top: Cell<Option<*mut u8>>,
 }
 
 static EFI: EfiContextHolder = EfiContextHolder(UnsafeCell::new(None));
@@ -429,6 +432,8 @@ pub fn init(
         bs: RefCell::new(Box::new(BootServices::new())),
         rt: RefCell::new(PoolBox::empty()),
         st: RefCell::new(PoolBox::empty()),
+
+        image_stack_top: Cell::new(None),
     });
 
     if ctx.populate().is_err() {
@@ -791,6 +796,25 @@ impl EfiContext {
         st.set_firmware_vendor(buf.as_ptr());
         st.update_crc();
         Ok(())
+    }
+
+    /// Provide the stack that loaded images are started on, instead of allocating it from the
+    /// EfiBootServicesData pool. `top` is the initial stack pointer value. Images that are
+    /// started by other images share this stack with them: they run below the frames of the
+    /// image that started them.
+    ///
+    /// # Safety
+    ///
+    /// `top` must be 16 byte aligned, as the stack pointer must be at function entry. The memory
+    /// below `top` must be valid, unused and large enough for the images that are started,
+    /// including the ones started by other images, and must remain so until they have exited or
+    /// the EFI runtime is torn down.
+    pub unsafe fn set_image_stack(&self, top: *mut u8) {
+        self.image_stack_top.set(Some(top));
+    }
+
+    pub(crate) fn image_stack_top(&self) -> Option<*mut u8> {
+        self.image_stack_top.get()
     }
 
     /// Limits the total time that EFI images may stall for via the Stall() boot service to

@@ -26,7 +26,8 @@ ExitBootServices(), at which point it owns the system.
 - **Images**: a PE/COFF loader that maps images with strict permissions (W^X), and the image
   services: LoadImage() (from memory, from a simple file system or via LoadFile2), StartImage(),
   Exit() and UnloadImage(). Images may load and start other images, as systemd-stub and EFI zboot
-  images do with the kernel they carry.
+  images do with the kernel they carry. Images run on stacks that efiloader allocates, or on a stack
+  that the embedder provides.
 - **Protocols**: the protocol database, including handle and device path lookup, OpenProtocol(),
   CloseProtocol() and ProtocolsPerHandle(). Embedders can install protocols of their own.
 - **Configuration tables**, including the EFI RT properties table, and any tables the embedder
