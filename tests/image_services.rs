@@ -1092,6 +1092,28 @@ fn start_image_calls_entry_point() {
     );
 }
 
+/// Embedders can name the type of the images that they load, e.g., to keep them in a structure of
+/// their own, and code that is not passed a reference to the EFI context, such as a boot service
+/// that the embedder implements itself, can obtain it using efiloader::context().
+#[test]
+fn embedder_can_keep_loaded_images_and_obtain_the_context() {
+    struct KeptImage(efiloader::LoadedImageData);
+
+    let efi = setup();
+    reset();
+
+    assert!(ptr::eq(efiloader::context(), efi.context()));
+
+    let mut kept = KeptImage(
+        efiloader::context()
+            .load_image(&MemFile(pe_image(returning_entry)))
+            .unwrap(),
+    );
+    assert_eq!(kept.0.start_image(), Status::EFI_SUCCESS);
+    assert_eq!(ENTRY_COUNT.load(SeqCst), 1);
+    assert_eq!(ENTRY_IMAGE_HANDLE.load(SeqCst), kept.0.image_handle);
+}
+
 /// "Control returns from StartImage() when the loaded image's EFI_IMAGE_ENTRY_POINT returns", and
 /// StartImage() returns the "Exit code from image".
 #[test]

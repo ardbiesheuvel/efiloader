@@ -104,6 +104,8 @@ mod systemtable;
 mod tableheader;
 mod utf16;
 
+pub use loadedimage::LoadedImageData;
+
 pub type Bool = u8;
 pub type Char16 = u16;
 type PhysicalAddress = u64;
@@ -366,6 +368,12 @@ impl Deref for EfiContextHolder {
 
 pub(crate) fn efi_system_table() -> *const SystemTable {
     &**EFI.st.borrow()
+}
+
+/// Returns a reference to the EFI runtime instantiated by [`init`], e.g., for use by callbacks that
+/// the embedder registers with it. Panics if [`init`] has not been called.
+pub fn context() -> &'static EfiContext {
+    &EFI
 }
 
 /// Initializes the EFI runtime, and returns a reference to a [`EfiContext`] instance that
