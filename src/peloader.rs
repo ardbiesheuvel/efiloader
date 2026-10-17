@@ -416,25 +416,10 @@ impl<'a> PeLoader<'a> {
             pe_loader: self,
             loaded_image: buf,
         };
-        pe_image.remap(mapper).or_else(|| {
+        if pe_image.remap(mapper).is_none() {
             crate::logger::warn!("Failed to map image with strict permissions!");
-
-            #[cfg(feature = "strict_nx")]
             return None;
-
-            #[cfg(not(feature = "strict_nx"))]
-            {
-                let start = buf.as_ptr() as usize;
-                let end = start + buf.len();
-                let range = start..end;
-                mapper
-                    .remap_range(&range, 0, EFI_MEMORY_RO | EFI_MEMORY_XP)
-                    .ok()?;
-                #[cfg(target_arch = "aarch64")]
-                cmo::dcache_clean_to_pou(&range);
-                Some(())
-            }
-        })?;
+        }
         Some(pe_image)
     }
 

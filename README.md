@@ -16,7 +16,9 @@ UEFI themselves. EFI applications that it can run include:
 
 These must be NX compatible, i.e., have the IMAGE_DLLCHARACTERISTICS_NX_COMPAT flag set in their
 PE/COFF header, given that the memory that they allocate is not executable unless they make it so
-explicitly, e.g., using the EFI memory attribute protocol.
+explicitly, e.g., using the EFI memory attribute protocol. Their sections must be page aligned, and
+must not be writable and executable at the same time, so that they can be mapped with strict
+permissions.
 
 The EFI application runs at the privilege level and with the MMU configuration of the program that
 embeds efiloader. It calls back into efiloader via the boot services, until it calls
@@ -82,10 +84,6 @@ Not implemented:
 The console (`SimpleConsole`) and the source of randomness (`Random`) are optional, and so is a
 function that receives efiloader's diagnostic messages, which can be registered using
 `efiloader::logger::set_logger()`.
-
-The `strict_nx` feature, which is enabled by default, makes the PE/COFF loader refuse images that it
-cannot map with strict permissions, e.g., because their sections are not page aligned. Without it,
-such images are mapped read-write-execute instead.
 
 ## Examples
 

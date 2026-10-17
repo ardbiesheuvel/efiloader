@@ -1297,7 +1297,7 @@ pub fn pe_image_for_machine(entry: EntryPoint, machine: u16) -> Vec<u8> {
     hdr.extend_from_slice(&TEXT_SIZE.to_le_bytes()); // SizeOfRawData
     hdr.extend_from_slice(&TEXT_FILE_OFFSET.to_le_bytes()); // PointerToRawData
     hdr.extend_from_slice(&[0; 12]); // relocations and line numbers
-    hdr.extend_from_slice(&0x6000_0020u32.to_le_bytes()); // CNT_CODE | MEM_EXECUTE | MEM_READ
+    hdr.extend_from_slice(&TEXT_CHARACTERISTICS.to_le_bytes());
 
     image[PE_HEADER_OFFSET..PE_HEADER_OFFSET + hdr.len()].copy_from_slice(&hdr);
 
@@ -1320,4 +1320,34 @@ const DLL_CHARACTERISTICS_OFFSET: usize = PE_HEADER_OFFSET + 4 + 20 + 70;
 pub fn set_dll_characteristics(image: &mut [u8], flags: u16) {
     image[DLL_CHARACTERISTICS_OFFSET..DLL_CHARACTERISTICS_OFFSET + 2]
         .copy_from_slice(&flags.to_le_bytes());
+}
+
+/// The file offset of the SectionAlignment field in images created by [`pe_image`]: it follows the
+/// PE signature, the COFF file header, and the first 32 bytes of the PE32+ optional header.
+const SECTION_ALIGNMENT_OFFSET: usize = PE_HEADER_OFFSET + 4 + 20 + 32;
+
+/// Sets the SectionAlignment field in the PE32+ optional header of an image created by
+/// [`pe_image`] to `alignment`
+pub fn set_section_alignment(image: &mut [u8], alignment: u32) {
+    image[SECTION_ALIGNMENT_OFFSET..SECTION_ALIGNMENT_OFFSET + 4]
+        .copy_from_slice(&alignment.to_le_bytes());
+}
+
+/// The characteristics of the code section of images created by [`pe_image`]: IMAGE_SCN_CNT_CODE,
+/// IMAGE_SCN_MEM_EXECUTE and IMAGE_SCN_MEM_READ
+pub const TEXT_CHARACTERISTICS: u32 = 0x6000_0020;
+/// IMAGE_SCN_MEM_WRITE: the section is writable
+pub const IMAGE_SCN_MEM_WRITE: u32 = 0x8000_0000;
+
+/// The file offset of the Characteristics field in the header of the code section of images created
+/// by [`pe_image`]: it follows the PE signature, the COFF file header, the PE32+ optional header, and
+/// the first 36 bytes of the section header.
+const TEXT_CHARACTERISTICS_OFFSET: usize =
+    PE_HEADER_OFFSET + 4 + 20 + SIZE_OF_OPTIONAL_HEADER as usize + 36;
+
+/// Sets the Characteristics field in the header of the code section of an image created by
+/// [`pe_image`] to `characteristics`
+pub fn set_text_characteristics(image: &mut [u8], characteristics: u32) {
+    image[TEXT_CHARACTERISTICS_OFFSET..TEXT_CHARACTERISTICS_OFFSET + 4]
+        .copy_from_slice(&characteristics.to_le_bytes());
 }

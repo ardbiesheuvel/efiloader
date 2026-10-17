@@ -1087,6 +1087,32 @@ fn load_image_rejects_image_that_is_not_nx_compatible() {
     assert!(efi.context().load_image(&MemFile(image)).is_none());
 }
 
+/// LoadImage() refuses to load images that cannot be mapped with strict permissions, i.e., images
+/// whose sections are not page aligned, or are writable and executable at the same time, rather
+/// than map them writable and executable.
+#[test]
+fn load_image_rejects_image_that_cannot_be_mapped_with_strict_permissions() {
+    let efi = setup();
+
+    let mut unaligned = pe_image(returning_entry);
+    set_section_alignment(&mut unaligned, 0x200);
+    let mut writable_code = pe_image(returning_entry);
+    set_text_characteristics(
+        &mut writable_code,
+        TEXT_CHARACTERISTICS | IMAGE_SCN_MEM_WRITE,
+    );
+    for (what, image) in [
+        ("unaligned sections", unaligned),
+        ("writable code", writable_code),
+    ] {
+        assert_eq!(
+            efi.load_image(&image),
+            Err(Status::EFI_LOAD_ERROR),
+            "{what}"
+        );
+    }
+}
+
 /// StartImage() "transfers control to the entry point of an image that was loaded by
 /// EFI_BOOT_SERVICES.LoadImage()", which takes "ImageHandle: The firmware allocated handle for the
 /// UEFI image" and "SystemTable: A pointer to the EFI System Table".
