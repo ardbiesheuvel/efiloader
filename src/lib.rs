@@ -696,6 +696,13 @@ impl EfiContext {
     ) -> Result<LoadedImageData, Status> {
         let pe_ldr = PeLoader::new(loader, self).ok_or(Status::EFI_LOAD_ERROR)?;
 
+        // Images that are not NX compatible may expect the memory they allocate to be executable,
+        // which it is not, unless they make it so explicitly
+        if !pe_ldr.nx_compat() {
+            crate::logger::warn!("Image is not NX compatible, refusing to load it");
+            return Err(Status::EFI_ACCESS_DENIED);
+        }
+
         let align = EFI_PAGE_SIZE.max(pe_ldr.section_alignment()) as u64;
         let mut seed: [u8; 4] = [0; 4];
         let (placement, randomized) = if self.get_entropy(&mut seed, false) {

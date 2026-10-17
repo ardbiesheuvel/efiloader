@@ -94,6 +94,10 @@ const EFI_IMAGE_SCN_MEM_EXECUTE: u32 = 0x20000000;
 //const EFI_IMAGE_SCN_MEM_READ: u32 = 0x40000000;
 const EFI_IMAGE_SCN_MEM_WRITE: u32 = 0x80000000;
 
+/// The image copes with memory that is not executable unless it was made so explicitly, e.g., via
+/// the EFI memory attribute protocol.
+const IMAGE_DLLCHARACTERISTICS_NX_COMPAT: u16 = 0x0100;
+
 /// The offset of the optional header from the start of the PE header, i.e., the size of the PE
 /// signature and the COFF file header
 const OPTIONAL_HEADER_OFFSET: usize = 24;
@@ -436,6 +440,11 @@ impl<'a> PeLoader<'a> {
 
     pub(crate) fn section_alignment(&self) -> usize {
         self.pe_header.section_alignment as _
+    }
+
+    /// Returns whether the image declares itself compatible with non-executable data
+    pub(crate) fn nx_compat(&self) -> bool {
+        self.pe_header.dll_characteristics & IMAGE_DLLCHARACTERISTICS_NX_COMPAT != 0
     }
 }
 

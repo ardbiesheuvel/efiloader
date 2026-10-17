@@ -1073,6 +1073,20 @@ fn load_image_rejects_foreign_machine_type() {
     );
 }
 
+/// LoadImage() refuses to load images that are not NX compatible, i.e., whose PE/COFF header lacks
+/// the IMAGE_DLLCHARACTERISTICS_NX_COMPAT flag, as they may expect the memory they allocate to be
+/// executable: "EFI_ACCESS_DENIED: Image was not loaded because the platform policy prohibits the
+/// image from being loaded." The embedder's functions for loading images refuse them too.
+#[test]
+fn load_image_rejects_image_that_is_not_nx_compatible() {
+    let efi = setup();
+
+    let mut image = pe_image(returning_entry);
+    set_dll_characteristics(&mut image, 0);
+    assert_eq!(efi.load_image(&image), Err(Status::EFI_ACCESS_DENIED));
+    assert!(efi.context().load_image(&MemFile(image)).is_none());
+}
+
 /// StartImage() "transfers control to the entry point of an image that was loaded by
 /// EFI_BOOT_SERVICES.LoadImage()", which takes "ImageHandle: The firmware allocated handle for the
 /// UEFI image" and "SystemTable: A pointer to the EFI System Table".

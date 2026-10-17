@@ -1241,7 +1241,8 @@ pub fn trampoline(target: EntryPoint) -> Vec<u8> {
 }
 
 /// Returns a minimal PE32+ EFI application image for the native architecture, consisting of the
-/// headers and a single code section, whose entry point branches to `entry`.
+/// headers and a single code section, whose entry point branches to `entry`. It is marked as NX
+/// compatible, as the EFI runtime refuses to load images that are not.
 pub fn pe_image(entry: EntryPoint) -> Vec<u8> {
     pe_image_for_machine(entry, IMAGE_FILE_MACHINE_NATIVE)
 }
@@ -1283,7 +1284,7 @@ pub fn pe_image_for_machine(entry: EntryPoint, machine: u16) -> Vec<u8> {
     hdr.extend_from_slice(&TEXT_FILE_OFFSET.to_le_bytes()); // SizeOfHeaders
     hdr.extend_from_slice(&0u32.to_le_bytes()); // CheckSum
     hdr.extend_from_slice(&10u16.to_le_bytes()); // Subsystem: EFI application
-    hdr.extend_from_slice(&0u16.to_le_bytes()); // DllCharacteristics
+    hdr.extend_from_slice(&IMAGE_DLLCHARACTERISTICS_NX_COMPAT.to_le_bytes()); // DllCharacteristics
     hdr.extend_from_slice(&[0; 32]); // SizeOfStack/HeapReserve/Commit
     hdr.extend_from_slice(&0u32.to_le_bytes()); // LoaderFlags
     hdr.extend_from_slice(&NUMBER_OF_RVA_AND_SIZES.to_le_bytes());
@@ -1304,4 +1305,19 @@ pub fn pe_image_for_machine(entry: EntryPoint, machine: u16) -> Vec<u8> {
     let text = TEXT_FILE_OFFSET as usize;
     image[text..text + code.len()].copy_from_slice(&code);
     image
+}
+
+/// IMAGE_DLLCHARACTERISTICS_NX_COMPAT: the image copes with memory that is only executable if it
+/// was made so explicitly
+pub const IMAGE_DLLCHARACTERISTICS_NX_COMPAT: u16 = 0x0100;
+
+/// The file offset of the DllCharacteristics field in images created by [`pe_image`]: it follows the
+/// PE signature, the COFF file header, and the first 70 bytes of the PE32+ optional header.
+const DLL_CHARACTERISTICS_OFFSET: usize = PE_HEADER_OFFSET + 4 + 20 + 70;
+
+/// Sets the DllCharacteristics field in the PE32+ optional header of an image created by
+/// [`pe_image`] to `flags`
+pub fn set_dll_characteristics(image: &mut [u8], flags: u16) {
+    image[DLL_CHARACTERISTICS_OFFSET..DLL_CHARACTERISTICS_OFFSET + 2]
+        .copy_from_slice(&flags.to_le_bytes());
 }

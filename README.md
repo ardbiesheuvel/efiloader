@@ -14,6 +14,10 @@ UEFI themselves. EFI applications that it can run include:
   system extensions that systemd-stub loads from the volume that it was loaded from;
 - other OS loaders, such as systemd-boot, or GRUB with shim.
 
+These must be NX compatible, i.e., have the IMAGE_DLLCHARACTERISTICS_NX_COMPAT flag set in their
+PE/COFF header, given that the memory that they allocate is not executable unless they make it so
+explicitly, e.g., using the EFI memory attribute protocol.
+
 The EFI application runs at the privilege level and with the MMU configuration of the program that
 embeds efiloader. It calls back into efiloader via the boot services, until it calls
 ExitBootServices(), at which point it owns the system.
