@@ -76,4 +76,12 @@ impl SystemTable {
         st.update_crc();
         st
     }
+
+    pub(super) fn set_runtime_services(&mut self, rt: *const ()) {
+        self.runtime_services = rt as *const RuntimeServices;
+    }
+
+    pub(super) fn set_firmware_vendor(&mut self, vendor: *const Char16) {
+        self.firmware_vendor = vendor;
+    }
 }

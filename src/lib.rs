@@ -753,6 +753,46 @@ impl EfiContext {
         self.memmap.key()
     }
 
+    /// Returns a pointer to the EFI system table, i.e., the one that is passed to EFI images.
+    pub fn system_table(&self) -> *const () {
+        efi_system_table() as *const ()
+    }
+
+    /// Replace the runtime services table pointer in the EFI system table, e.g., to hand over
+    /// another firmware's runtime services to the OS once boot services have been exited.
+    pub fn set_runtime_services_table(&self, rt: *const ()) {
+        let mut st = self.st.borrow_mut();
+        st.set_runtime_services(rt);
+        st.update_crc();
+    }
+
+    /// Set the firmware vendor string in the EFI system table. The string is copied into
+    /// EfiRuntimeServicesData pool memory, so that it remains accessible to the OS. This is
+    /// intended to be called once, before any images are started.
+    pub fn set_firmware_vendor(&self, vendor: &str) -> Result<(), ()> {
+        let len = vendor.encode_utf16().count() + 1;
+        let buf = self
+            .memmap
+            .allocate_pool::<u16>(EfiRuntimeServicesData, len)
+            .or(Err(()))?;
+        // SAFETY: `buf` is a fresh allocation of `len` UTF-16 code units, which is not shared with
+        // anyone else yet. Its contents are uninitialized, which is why it is accessed via
+        // MaybeUninit.
+        let s = unsafe {
+            core::slice::from_raw_parts_mut(buf.as_ptr().cast::<MaybeUninit<u16>>(), len)
+        };
+        for (d, c) in s
+            .iter_mut()
+            .zip(vendor.encode_utf16().chain(core::iter::once(0)))
+        {
+            d.write(c);
+        }
+        let mut st = self.st.borrow_mut();
+        st.set_firmware_vendor(buf.as_ptr());
+        st.update_crc();
+        Ok(())
+    }
+
     /// Limits the total time that EFI images may stall for via the Stall() boot service to
     /// `micro_seconds`. Stall() returns immediately without waiting, but the image that exceeds
     /// the limit is terminated as if it had called Exit() with EFI_TIMEOUT, and so is every image

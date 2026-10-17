@@ -61,7 +61,9 @@ Not implemented:
 - **Runtime services**: the EFI runtime services table points to functions in the embedder's
   executable, and the OS may call them after ExitBootServices(). If the OS is to use the runtime
   services, including efiloader's default implementations, the memory that holds the embedder's
-  code and data must be declared as runtime regions, so that the OS keeps it mapped.
+  code and data must be declared as runtime regions, so that the OS keeps it mapped. Alternatively,
+  the embedder may replace the runtime services table altogether, e.g., by that of the firmware it
+  runs on, using `EfiContext::set_runtime_services_table()`.
 - **Memory permissions**: a `MemoryMapper` implementation must apply the memory permissions that
   the PE/COFF loader and the memory attribute protocol ask for.
 - **Single threaded**: there is a single EFI runtime per program at any given time. It is created
