@@ -614,9 +614,24 @@ pub struct Efi {
 /// Initializes the EFI runtime when called for the first time, and returns an [`Efi`] instance that
 /// grants exclusive access to it.
 pub fn setup() -> Efi {
+    setup_with(|_| {}, Mapper, None::<NoRandom>)
+}
+
+/// Like [`setup`], but if this call initializes the EFI runtime, `declare` may declare additional
+/// regions in its memory map first, and `mapper` and `rng` are passed to `efiloader::init()`. Test
+/// binaries that need an EFI runtime that is set up differently should use this, consistently.
+pub fn setup_with<M, R>(
+    declare: impl FnOnce(&efiloader::memmap::MemoryMap),
+    mapper: M,
+    rng: Option<R>,
+) -> Efi
+where
+    M: efiloader::MemoryMapper + 'static,
+    R: efiloader::Random + 'static,
+{
     // A test that fails while holding the lock poisons it, but this does not affect other tests
     let guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    let ctx = CONTEXT.get_or_init(init);
+    let ctx = CONTEXT.get_or_init(|| init(declare, mapper, rng));
     Efi { ctx, _guard: guard }
 }
 
@@ -746,16 +761,25 @@ pub fn map_ram() -> Range<usize> {
     base as usize..base as usize + RAM_SIZE
 }
 
-fn init() -> Context {
+fn init<M, R>(
+    declare: impl FnOnce(&efiloader::memmap::MemoryMap),
+    mapper: M,
+    rng: Option<R>,
+) -> Context
+where
+    M: efiloader::MemoryMapper + 'static,
+    R: efiloader::Random + 'static,
+{
     let ram = map_ram();
 
     let memmap = efiloader::memmap::MemoryMap::new();
     // SAFETY: The mapping is used exclusively as system RAM by the EFI runtime for the remaining
     // lifetime of the process.
     unsafe { memmap.declare_memory_region(&ram) }.expect("failed to declare system RAM");
+    declare(&memmap);
 
     let console: &'static dyn efiloader::SimpleConsole = &CONSOLE;
-    let efi = efiloader::init(Some(console), memmap, Mapper, None::<NoRandom>)
+    let efi = efiloader::init(Some(console), memmap, mapper, rng)
         .expect("failed to initialize the EFI runtime");
 
     let image = MemFile(pe_image(bootstrap_entry));
