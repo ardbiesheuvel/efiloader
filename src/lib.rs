@@ -61,8 +61,8 @@ use crate::devicepath::{file_path_device_path, VendorMediaDevicePath};
 use crate::simplefilesystem::CpioVolume;
 use crate::{
     bootservices::*, configtable::*, loadedimage::*, memattr::*, memmap::*, memorytype::*,
-    peloader::*, rng::*, runtimeservices::*, simpletext::*, systemtable::*, tableheader::EfiTable,
-    EfiMemoryType::*,
+    peloader::*, rng::*, runtimeservices::*, simpletext::*, status::Status, systemtable::*,
+    tableheader::EfiTable, EfiMemoryType::*,
 };
 
 use core::cell::*;
@@ -663,6 +663,7 @@ impl EfiContext {
     pub fn load_image<'a>(&'static self, loader: &'a dyn FileLoader) -> Option<LoadedImageData> {
         // Images loaded by the embedder have no parent image, and no known device of origin
         self.load_image_with_origin(loader, ImageOrigin::default())
+            .ok()
     }
 
     /// Like [`load_image`](Self::load_image), but for an image that originates from the file at
@@ -683,17 +684,17 @@ impl EfiContext {
             device_handle: device,
             file_path: Some(file_path_device_path(path)?),
         };
-        self.load_image_with_origin(loader, origin)
+        self.load_image_with_origin(loader, origin).ok()
     }
 
     /// Like [`load_image`](Self::load_image), but for an image whose parent image and device of
-    /// origin are described by `origin`.
+    /// origin are described by `origin`. Returns the status that LoadImage() returns on failure.
     pub(crate) fn load_image_with_origin(
         &'static self,
         loader: &dyn FileLoader,
         origin: ImageOrigin,
-    ) -> Option<LoadedImageData> {
-        let pe_ldr = PeLoader::new(loader, self)?;
+    ) -> Result<LoadedImageData, Status> {
+        let pe_ldr = PeLoader::new(loader, self).ok_or(Status::EFI_LOAD_ERROR)?;
 
         let align = EFI_PAGE_SIZE.max(pe_ldr.section_alignment()) as u64;
         let mut seed: [u8; 4] = [0; 4];
@@ -703,7 +704,9 @@ impl EfiContext {
             (Placement::Aligned(align), false)
         };
 
-        let pe_image = pe_ldr.load(EfiLoaderCode, placement, &*self.mapper)?;
+        let pe_image = pe_ldr
+            .load(EfiLoaderCode, placement, &*self.mapper)
+            .ok_or(Status::EFI_LOAD_ERROR)?;
 
         LoadedImageData::new(
             &self,
@@ -713,6 +716,7 @@ impl EfiContext {
             randomized,
             origin,
         )
+        .ok_or(Status::EFI_LOAD_ERROR)
     }
 
     /// Override the Get/SetTime EFI runtime services by local implementations.

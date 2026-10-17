@@ -1259,21 +1259,22 @@ extern "efiapi" fn load_image(
         },
     };
 
-    if let Some(li) = EFI.load_image_with_origin(&ldr, origin) {
-        // This cannot fail, given that the image handle is new
-        let _ = EFI.install_pinned_protocol(
-            li.image_handle,
-            Box::pin(LoadedImageDevicePath(device_path)),
-            ProtocolOwner::Runtime,
-        );
-        // SAFETY: `image_handle` is not NULL, and the UEFI spec requires it to point to a writable
-        // EFI_HANDLE.
-        unsafe {
-            *image_handle = li.image_handle;
+    match EFI.load_image_with_origin(&ldr, origin) {
+        Ok(li) => {
+            // This cannot fail, given that the image handle is new
+            let _ = EFI.install_pinned_protocol(
+                li.image_handle,
+                Box::pin(LoadedImageDevicePath(device_path)),
+                ProtocolOwner::Runtime,
+            );
+            // SAFETY: `image_handle` is not NULL, and the UEFI spec requires it to point to a
+            // writable EFI_HANDLE.
+            unsafe {
+                *image_handle = li.image_handle;
+            }
+            Status::EFI_SUCCESS
         }
-        Status::EFI_SUCCESS
-    } else {
-        Status::EFI_LOAD_ERROR
+        Err(status) => status,
     }
 }
 
