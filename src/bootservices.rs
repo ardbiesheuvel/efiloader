@@ -112,7 +112,7 @@ type LoadImage =
 type StartImage = extern "efiapi" fn(Handle, *mut usize, *mut *mut Char16) -> Status;
 type Exit = extern "efiapi" fn(Handle, Status, usize, *const Char16) -> Status;
 type UnloadImage = extern "efiapi" fn(Handle) -> Status;
-type ExitBootServices = extern "efiapi" fn(Handle, usize) -> Status;
+pub type ExitBootServices = extern "efiapi" fn(Handle, usize) -> Status;
 
 type GetNextMonotonicCount = extern "efiapi" fn(*mut u64) -> Status;
 pub type Stall = extern "efiapi" fn(usize) -> Status;
@@ -181,7 +181,7 @@ pub(crate) struct BootServices {
     start_image: StartImage,
     exit: Exit,
     unload_image: UnloadImage,
-    exit_boot_services: ExitBootServices,
+    pub(crate) exit_boot_services: ExitBootServices,
 
     get_next_monotonic_count: GetNextMonotonicCount,
     pub(crate) stall: Stall,

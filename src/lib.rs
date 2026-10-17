@@ -739,6 +739,20 @@ impl EfiContext {
         bs.update_crc();
     }
 
+    /// Override the ExitBootServices EFI boot service by a local implementation, e.g., one that
+    /// captures the state of the image so that the embedder can resume it later. The override
+    /// should use [`memmap_key`](Self::memmap_key) to validate the map key it is passed.
+    pub fn override_exit_boot_services_handler(&self, f: ExitBootServices) {
+        let mut bs = self.bs.borrow_mut();
+        bs.exit_boot_services = f;
+        bs.update_crc();
+    }
+
+    /// Returns the current memory map key, as returned by the GetMemoryMap() boot service.
+    pub fn memmap_key(&self) -> usize {
+        self.memmap.key()
+    }
+
     /// Limits the total time that EFI images may stall for via the Stall() boot service to
     /// `micro_seconds`. Stall() returns immediately without waiting, but the image that exceeds
     /// the limit is terminated as if it had called Exit() with EFI_TIMEOUT, and so is every image
