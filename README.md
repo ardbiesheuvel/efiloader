@@ -40,7 +40,7 @@ ExitBootServices(), at which point it owns the system.
   installs, e.g., ACPI or device tree tables.
 - **Console**: the simple text input and output protocols, backed by the embedder.
 - **Randomness**: the EFI RNG protocol, backed by the embedder, which is also used to randomize the
-  placement of images in memory.
+  placement of images in memory, unless the embedder disables this.
 - **Files**: the LoadFile2 protocol that Linux uses to load its initrd, read-only volumes that
   expose the contents of a cpio archive via the simple file system protocol, and a block I/O
   protocol backed by a file.

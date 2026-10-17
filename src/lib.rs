@@ -335,6 +335,8 @@ pub struct EfiContext {
     pub(crate) mapper: Box<dyn MemoryMapper>,
     pub(crate) rng: Option<Box<dyn Random>>,
     image_verifier: RefCell<Option<Box<dyn ImageVerifier>>>,
+    /// Whether images are placed at random addresses, if entropy is available
+    randomize_images: Cell<bool>,
     /// The limit on the total time that images may stall for, in microseconds, if any
     stall_limit: Cell<Option<u64>>,
     /// The total time that images stalled for so far, in microseconds
@@ -431,6 +433,7 @@ pub fn init(
         mapper: Box::new(mapper),
         rng: rng.map(|r| Box::new(r) as _),
         image_verifier: RefCell::new(None),
+        randomize_images: Cell::new(true),
         stall_limit: Cell::new(None),
         stalled: Cell::new(0),
         current_image: Cell::new(0),
@@ -705,11 +708,12 @@ impl EfiContext {
 
         let align = EFI_PAGE_SIZE.max(pe_ldr.section_alignment()) as u64;
         let mut seed: [u8; 4] = [0; 4];
-        let (placement, randomized) = if self.get_entropy(&mut seed, false) {
-            (Placement::Random(u32::from_le_bytes(seed), align), true)
-        } else {
-            (Placement::Aligned(align), false)
-        };
+        let (placement, randomized) =
+            if self.randomize_images.get() && self.get_entropy(&mut seed, false) {
+                (Placement::Random(u32::from_le_bytes(seed), align), true)
+            } else {
+                (Placement::Aligned(align), false)
+            };
 
         let pe_image = pe_ldr
             .load(EfiLoaderCode, placement, &*self.mapper)
@@ -844,6 +848,16 @@ impl EfiContext {
     /// [`override_stall_handler`](Self::override_stall_handler).
     pub fn set_stall_limit(&self, micro_seconds: u64) {
         self.stall_limit.set(Some(micro_seconds));
+    }
+
+    /// Places images at random addresses if `randomize` is set, which is the default, and entropy
+    /// is available. Otherwise, images are allocated top down like other allocations, which keeps
+    /// the remaining free memory contiguous: embedders that provide little memory may prefer this,
+    /// so that subsequent large allocations, e.g., for a decompressed kernel, do not fail due to
+    /// fragmentation. Note that the Linux EFI stub randomizes the placement of the kernel by
+    /// itself, unless the loader placed it at random already.
+    pub fn set_randomize_image_placement(&self, randomize: bool) {
+        self.randomize_images.set(randomize);
     }
 
     /// Accounts for an image stalling for `micro_seconds`, and returns whether the total time that
