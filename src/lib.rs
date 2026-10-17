@@ -161,6 +161,13 @@ pub trait SimpleConsole {
 /// An implementation of this trait must be provided to the EFI runtime at initialization time so
 /// that the PE/COFF loader as well as the Memory Attributes Protocol implementation exposed by the
 /// EFI runtime are able to manage permission attributes on memory ranges.
+///
+/// Free memory, i.e., memory declared via
+/// [`declare_memory_region`](memmap::MemoryMap::declare_memory_region) that is not allocated, must
+/// be mapped read-write and non-executable. Before freeing memory whose permissions may have been
+/// changed, e.g., the memory occupied by an image that is unloaded, the EFI runtime restores those
+/// permissions, by setting EFI_MEMORY_XP and clearing EFI_MEMORY_RO. If that fails, the memory is
+/// leaked rather than handed out again with different permissions.
 /// # Example
 /// ```
 /// #  use core::ops::Range;
@@ -885,5 +892,19 @@ impl EfiContext {
     /// [`allocate_pages`](Self::allocate_pages) that covers them must no longer be used.
     pub unsafe fn free_pages(&self, base: u64, pages: usize) -> Result<(), ()> {
         self.memmap.free_pages(base, pages)
+    }
+
+    /// Restores the permissions that free memory is mapped with, i.e., read-write and
+    /// non-executable, on `range`, which is about to be freed. Returns whether this succeeded: if
+    /// it did not, `range` must be leaked rather than freed, given that it would otherwise be
+    /// handed out again with permissions that may have been changed.
+    pub(crate) fn restore_free_memory(&self, range: &Range<usize>) -> bool {
+        let ret = self.mapper.remap_range(range, EFI_MEMORY_XP, EFI_MEMORY_RO);
+        if let Err(e) = ret {
+            crate::logger::warn!(
+                "Failed to restore the permissions of {range:x?}, leaking it: {e}"
+            );
+        }
+        ret.is_ok()
     }
 }

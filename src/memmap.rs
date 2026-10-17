@@ -343,7 +343,9 @@ impl MemoryMap {
 
     /// Declare `range` as a region of available system memory in the EFI memory map.
     /// Page and pool allocations may be served from memory declared in this manner.
-    /// The region must not exist yet in the memory map.
+    /// The region must not exist yet in the memory map. It must be mapped read-write and
+    /// non-executable, which are the permissions that the EFI runtime restores when it frees memory
+    /// whose permissions may have been changed: see [`MemoryMapper`](crate::MemoryMapper).
     ///
     /// # Safety
     ///
@@ -547,8 +549,15 @@ impl MemoryMap {
     }
 
     /// Frees pages on behalf of an EFI image. Only allocations made via allocate_image_pages(), or
-    /// parts thereof, can be freed this way.
-    pub(crate) fn free_image_pages(&self, base: u64, pages: usize) -> Result<(), ()> {
+    /// parts thereof, can be freed this way. `restore` is called to restore the permissions of the
+    /// pages before they are freed: if it fails, the pages are leaked instead, but this is not
+    /// reported as an error.
+    pub(crate) fn free_image_pages(
+        &self,
+        base: u64,
+        pages: usize,
+        restore: impl FnOnce(&Range<usize>) -> bool,
+    ) -> Result<(), ()> {
         let end = (pages as u64)
             .checked_mul(EFI_PAGE_SIZE as u64)
             .and_then(|size| base.checked_add(size))
@@ -556,17 +565,23 @@ impl MemoryMap {
             .ok_or(())?;
 
         // Find the allocation that covers the range, if any
-        let mut allocs = self.image_pages.borrow_mut();
-        let (start, alloc_end) = allocs
+        let (start, alloc_end) = self
+            .image_pages
+            .borrow()
             .range(..=base)
             .next_back()
             .map(|(&s, &e)| (s, e))
             .filter(|&(_, e)| e >= end)
             .ok_or(())?;
 
+        // The range is known to belong to the image now, and so its permissions may be restored
+        if !restore(&(base as usize..end as usize)) {
+            return Ok(());
+        }
         self.free_pages(base, pages)?;
 
         // Retain the parts of the allocation that were not freed
+        let mut allocs = self.image_pages.borrow_mut();
         allocs.remove(&start);
         if start < base {
             allocs.insert(start, base);

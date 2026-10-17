@@ -324,16 +324,11 @@ impl EfiContext {
         db.retain(|k, e| k.0 != handle || e.owner != ProtocolOwner::Runtime);
         drop(db);
 
-        // Lift the restrictions on the permissions of the memory occupied by the image that were
-        // applied when it was loaded, and free it. If the former fails, leak the memory rather than
-        // hand it out again with restricted permissions.
+        // Restore the permissions of the memory occupied by the image, which were changed when it
+        // was loaded, and free it, unless the former fails.
         let pages = memmap::size_to_pages(size as usize);
         let range = base as usize..base as usize + (pages << EFI_PAGE_SHIFT);
-        if self
-            .mapper
-            .remap_range(&range, 0, EFI_MEMORY_RO | EFI_MEMORY_XP)
-            .is_ok()
-        {
+        if self.restore_free_memory(&range) {
             // This cannot fail, given that the pages were allocated when the image was loaded
             self.memmap.free_pages(base as u64, pages).ok();
         }

@@ -342,8 +342,12 @@ extern "efiapi" fn free_pages(memory: PhysicalAddress, pages: usize) -> Status {
     if (memory as usize & EFI_PAGE_MASK) != 0 {
         return Status::EFI_INVALID_PARAMETER;
     }
-    // Only pages allocated via AllocatePages() may be freed
-    let ret = if let Ok(_) = EFI.memmap.free_image_pages(memory, pages) {
+    // Only pages allocated via AllocatePages() may be freed. Their permissions may have been
+    // changed via the memory attribute protocol, and so these are restored first.
+    let ret = if let Ok(_) = EFI
+        .memmap
+        .free_image_pages(memory, pages, |range| EFI.restore_free_memory(range))
+    {
         Status::EFI_SUCCESS
     } else {
         Status::EFI_NOT_FOUND

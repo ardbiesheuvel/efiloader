@@ -65,8 +65,11 @@ Not implemented:
   code and data must be declared as runtime regions, so that the OS keeps it mapped. Alternatively,
   the embedder may replace the runtime services table altogether, e.g., by that of the firmware it
   runs on, using `EfiContext::set_runtime_services_table()`.
-- **Memory permissions**: a `MemoryMapper` implementation must apply the memory permissions that
-  the PE/COFF loader and the memory attribute protocol ask for.
+- **Memory permissions**: the memory that the EFI runtime allocates from must be mapped read-write
+  and non-executable, and a `MemoryMapper` implementation must apply the memory permissions that
+  the PE/COFF loader and the memory attribute protocol ask for. Before freeing memory whose
+  permissions may have been changed, i.e., the memory of images that are unloaded, and pages that
+  images free via FreePages(), efiloader maps it read-write and non-executable again.
 - **Single threaded**: there is a single EFI runtime per program at any given time. It is created
   by the first call to `efiloader::init()`, and must only be used from one thread, as is the case
   for UEFI boot services in general. `efiloader::deinit()` tears it down again, e.g., after a failed
