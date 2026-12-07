@@ -2,6 +2,7 @@
 // Copyright 2022-2023 Google LLC
 // Author: Ard Biesheuvel <ardb@google.com>
 
+use crate::heap::Heap;
 use crate::memmap;
 use crate::EfiMemoryType;
 use crate::MemoryMap;
@@ -15,7 +16,6 @@ use alloc::vec::Vec;
 use core::alloc::Layout;
 use core::mem::MaybeUninit;
 use core::ptr::NonNull;
-use linked_list_allocator::Heap;
 
 /// The size of the region reserved for an arena
 const ARENA_SIZE: usize = 0x10_0000; // 1 MiB

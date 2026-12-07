@@ -10,9 +10,6 @@ authors = [
 repository = "https://github.com/ardbiesheuvel/efiloader"
 categories = ["embedded", "no-std"]
 
-[dependencies]
-linked_list_allocator = "0.10.5"
-
 [dev-dependencies]
 libc = "0.2.150"
 rand = "0.8.5"

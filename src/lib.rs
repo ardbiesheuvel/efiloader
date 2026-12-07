@@ -89,6 +89,7 @@ mod configtable;
 mod cpio;
 mod crc32;
 pub mod devicepath;
+mod heap;
 mod initrdloadfile2;
 mod loadedimage;
 mod memattr;
