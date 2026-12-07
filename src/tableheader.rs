@@ -5,7 +5,6 @@
 use core::mem::size_of;
 use core::slice;
 use core::sync::atomic::{compiler_fence, Ordering};
-use crc::{Crc, CRC_32_ISO_HDLC};
 
 #[repr(C)]
 pub struct TableHeader {
@@ -37,7 +36,7 @@ pub(crate) unsafe trait EfiTable: Sized {
         // implementations of this trait have no padding.
         let s =
             unsafe { slice::from_raw_parts(self as *const Self as *const u8, size_of::<Self>()) };
-        let crc = Crc::<u32>::new(&CRC_32_ISO_HDLC).checksum(s);
+        let crc = crate::crc32::crc32(s);
         self.header().crc32 = crc;
     }
 }

@@ -87,6 +87,7 @@ pub mod bootservices;
 mod cmo;
 mod configtable;
 mod cpio;
+mod crc32;
 pub mod devicepath;
 mod initrdloadfile2;
 mod loadedimage;
