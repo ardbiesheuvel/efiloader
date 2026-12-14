@@ -15,6 +15,7 @@ use crate::{memorytype::*, status::*, systemtable::*, Char16, Guid, Handle};
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::arch::naked_asm;
 use core::cell::Cell;
 use core::marker::PhantomPinned;
 use core::ptr;
@@ -267,15 +268,13 @@ impl EfiLoadedImage {
         // handle and system table pointer as arguments, as the UEFI spec requires. start_image()
         // records the stack pointer in `reserved`, so that Exit() can return from start_image()
         // via exit_image(), and clears it again when the image returns.
-        let ret = unsafe {
-            start_image(
-                self.image_handle,
-                efi_system_table(),
-                self.entrypoint as _,
-                self.reserved.as_ptr(),
-                top,
-            )
-        };
+        let ret = start_image(
+            self.image_handle,
+            efi_system_table(),
+            self.entrypoint as _,
+            self.reserved.as_ptr(),
+            top,
+        );
         self.ctx.current_image.set(previous);
         if let Some(stack) = stack {
             self.ctx.memmap.free_pool(stack).ok();
@@ -336,21 +335,116 @@ impl EfiContext {
     }
 }
 
-unsafe extern "C" {
-    /// Calls the image's entry point on the stack whose top is `stack`, or on the current stack
-    /// if `stack` is NULL, and records the original stack pointer in `sp_buffer`.
-    fn start_image(
-        image_handle: Handle,
-        system_table: *const SystemTable,
-        entrypoint: *const (),
-        sp_buffer: *mut usize,
-        stack: *mut u8,
-    ) -> Status;
+/// Calls the image's entry point on the stack whose top is `stack`, or on the current stack
+/// if `stack` is NULL, and records the original stack pointer in `sp_buffer`.
+#[unsafe(naked)]
+extern "C" fn start_image(
+    image_handle: Handle,
+    system_table: *const SystemTable,
+    entrypoint: *const (),
+    sp_buffer: *mut usize,
+    stack: *mut u8,
+) -> Status {
+    #[cfg(target_arch = "aarch64")]
+    naked_asm!(
+        "paciasp                            ",  // also serves as the BTI landing pad
+        "stp        x29, x30, [sp, #-112]!  ",
+        "mov        x29, sp                 ",
+        "stp        x19, x20, [sp, #16]     ",
+        "stp        x21, x22, [sp, #32]     ",
+        "stp        x23, x24, [sp, #48]     ",
+        "stp        x25, x26, [sp, #64]     ",
+        "stp        x27, x28, [sp, #80]     ",
 
-    pub fn exit_image(status: Status, sp: usize) -> !;
+	// The embedder may use x18, e.g., as the shadow call stack pointer, and
+	// not all images leave it alone, even though UEFI does not permit them
+	// to use it.
+        "str        x18, [sp, #96]          ",
+
+        "mov        x19, x3                 ",
+        "str        x29, [x19]              ",  // store current SP in loadedimage protocol
+        "cmp        x4, xzr                 ",
+        "csel       x4, x4, x29, ne         ",  // stay on the current stack if no stack was provided
+        "mov        sp, x4                  ",
+        "blr        x2                      ",
+        "mov        sp, x29                 ",  // switch back to our own stack
+        "str        xzr, [x19]              ",  // wipe recorded SP value
+
+        "ldp        x19, x20, [sp, #16]     ",
+        "ldp        x21, x22, [sp, #32]     ",
+        "ldp        x23, x24, [sp, #48]     ",
+        "ldp        x25, x26, [sp, #64]     ",
+        "ldp        x27, x28, [sp, #80]     ",
+        "ldr        x18, [sp, #96]          ",
+        "ldp        x29, x30, [sp], #112    ",
+        "autiasp                            ",
+        "ret                                ",
+    );
+
+    #[cfg(target_arch = "x86_64")]
+    naked_asm!(
+        "endbr64                            ",
+        "push       r15                     ",
+        "push       r14                     ",
+        "push       r13                     ",
+        "push       r12                     ",
+        "push       rbp                     ",
+        "push       rbx                     ",
+
+        "mov        rbp, rdx                ",
+        "mov        rbx, rcx                ",
+        "mov        [rbx], rsp              ", // store current SP in loadedimage protocol
+
+        "mov        rcx, rdi                ", // pass args using MS abi
+        "mov        rdx, rsi                ",
+        "test       r8, r8                  ", // stay on the current stack if no stack was provided
+        "cmovnz     rsp, r8                 ",
+        "and        rsp, -16                ",
+        "sub        rsp, 0x20               ", // shadow space for the MS abi
+        "call       rbp                     ",
+        "mov        rsp, [rbx]              ", // switch back to our own stack
+
+        "xor        ecx, ecx                ",
+        "mov        [rbx], rcx              ", // wipe recorded SP value
+
+        "pop        rbx                     ",
+        "pop        rbp                     ",
+        "pop        r12                     ",
+        "pop        r13                     ",
+        "pop        r14                     ",
+        "pop        r15                     ",
+        "ret                                ",
+    );
 }
 
-#[cfg(target_arch = "aarch64")]
-core::arch::global_asm!(include_str!("start_image_aarch64.S"));
-#[cfg(target_arch = "x86_64")]
-core::arch::global_asm!(include_str!("start_image_x86_64.S"));
+#[unsafe(naked)]
+pub extern "C" fn exit_image(status: Status, sp: usize) -> ! {
+    #[cfg(target_arch = "aarch64")]
+    naked_asm!(
+        "bti        c                       ",
+        "mov        sp, x1                  ",
+        "ldp        x19, x20, [sp, #16]     ",
+        "ldp        x21, x22, [sp, #32]     ",
+        "ldp        x23, x24, [sp, #48]     ",
+        "ldp        x25, x26, [sp, #64]     ",
+        "ldp        x27, x28, [sp, #80]     ",
+        "ldr        x18, [sp, #96]          ",
+        "ldp        x29, x30, [sp], #112    ",
+        "autiasp                            ",
+        "ret                                ",
+    );
+
+    #[cfg(target_arch = "x86_64")]
+    naked_asm!(
+        "endbr64                            ",
+        "mov        rax, rdi                ",
+        "mov        rsp, rsi                ",
+        "pop        rbx                     ",
+        "pop        rbp                     ",
+        "pop        r12                     ",
+        "pop        r13                     ",
+        "pop        r14                     ",
+        "pop        r15                     ",
+        "ret                                ",
+    );
+}

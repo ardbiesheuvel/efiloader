@@ -1347,7 +1347,7 @@ extern "efiapi" fn exit(
         // SAFETY: `sp` is the stack pointer that start_image() recorded when it entered the image,
         // which is the one that is currently running, as checked above. exit_image() switches back
         // to that stack, and returns `exit_status` from start_image().
-        unsafe { exit_image(exit_status, sp) };
+        exit_image(exit_status, sp);
     }
     Status::EFI_INVALID_PARAMETER
 }
