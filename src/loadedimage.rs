@@ -338,6 +338,7 @@ impl EfiContext {
 /// Calls the image's entry point on the stack whose top is `stack`, or on the current stack
 /// if `stack` is NULL, and records the original stack pointer in `sp_buffer`.
 #[unsafe(naked)]
+#[cfg_attr(target_arch = "x86_64", unsafe(export_name = "__efiloader_s0"))]
 extern "C" fn start_image(
     image_handle: Handle,
     system_table: *const SystemTable,
@@ -418,7 +419,8 @@ extern "C" fn start_image(
 }
 
 #[unsafe(naked)]
-pub extern "C" fn exit_image(status: Status, sp: usize) -> ! {
+#[cfg_attr(target_arch = "x86_64", unsafe(export_name = "__efiloader_s1"))]
+pub(crate) extern "C" fn exit_image(status: Status, sp: usize) -> ! {
     #[cfg(target_arch = "aarch64")]
     naked_asm!(
         "bti        c                       ",

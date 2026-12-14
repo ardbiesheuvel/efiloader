@@ -102,11 +102,52 @@ pub mod runtimeservices;
 mod simplefilesystem;
 mod simpletext;
 pub mod status;
+#[cfg(target_arch = "x86_64")]
+#[doc(hidden)]
+pub mod symbols;
 mod systemtable;
 mod tableheader;
 mod utf16;
 
 pub use loadedimage::LoadedImageData;
+
+/// Invokes the macro `$callback` with the paths of the untyped symbols of all assembler helpers
+/// that switch stacks, separated by commas.
+///
+/// Tools that validate the stack usage of each function cannot follow these helpers, and so
+/// embedders may need to exempt them from such validation, e.g., the Linux kernel, which uses
+/// objtool on x86_64. The symbols can be used as `sym` operands in assembler, but they cannot be
+/// called. They only exist on x86_64, and so does this macro. `$callback` is invoked with braces,
+/// and so it may expand to items or to an expression.
+///
+/// ```
+/// macro_rules! quad {
+///     ($sym:path) => {
+///         ".quad {}"
+///     };
+/// }
+///
+/// macro_rules! stack_frame_non_standard {
+///     ($($sym:path),* $(,)?) => {
+///         core::arch::global_asm!(
+///             ".pushsection .discard.func_stack_frame_non_standard, \"aw\"",
+///             $(quad!($sym),)*
+///             ".popsection",
+///             $(sym $sym,)*
+///         );
+///     };
+/// }
+///
+/// efiloader::stack_switching_symbols!(stack_frame_non_standard);
+/// # fn main() {}
+/// ```
+#[cfg(target_arch = "x86_64")]
+#[macro_export]
+macro_rules! stack_switching_symbols {
+    ($callback:ident) => {
+        $callback! { $crate::symbols::S0, $crate::symbols::S1 }
+    };
+}
 
 pub type Bool = u8;
 pub type Char16 = u16;
