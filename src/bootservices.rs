@@ -1626,13 +1626,55 @@ extern "efiapi" fn locate_protocol(
 // Implementing the below functions properly in pure Rust needs c_variadic to stabilize for efiapi
 // For the time being, use a helper in asm to convert the varargs to an array of pointers
 #[cfg(target_arch = "aarch64")]
-core::arch::global_asm!(include_str!("multiprotocol_aarch64.S"));
-#[cfg(target_arch = "x86_64")]
-core::arch::global_asm!(include_str!("multiprotocol_x86_64.S"));
+core::arch::global_asm!(
+    ".macro     wrap, ident:req         ",
+    "paciasp                            ", // also serves as the BTI landing pad
+    "stp        x29, x30, [sp, #-80]!   ",
+    "mov        x29, sp                 ",
+    "stp        x1, x2, [sp, #24]       ",
+    "stp        x3, x4, [sp, #40]       ",
+    "stp        x5, x6, [sp, #56]       ",
+    "str        x7, [sp, #72]           ",
+    "add        x1, sp, #24             ",
+    r"bl        \ident                  ",
+    "ldp        x29, x30, [sp], #80     ",
+    "autiasp                            ",
+    "ret                                ",
+    ".endmacro                          ",
+);
 
-unsafe extern "efiapi" {
-    fn install_multiple_protocol_interfaces_wrapper(handle: *mut Handle) -> Status;
-    fn uninstall_multiple_protocol_interfaces_wrapper(handle: Handle) -> Status;
+#[cfg(target_arch = "x86_64")]
+core::arch::global_asm!(
+    ".macro     wrap, ident:req         ",
+    "endbr64                            ",
+
+    // Store the varargs in the shadow space on the stack
+    "mov        [rsp + 0x10], rdx       ",
+    "mov        [rsp + 0x18], r8        ",
+    "mov        [rsp + 0x20], r9        ",
+
+    // Pass the address of the varargs array as param #2
+    "lea        rdx, [rsp + 0x10]       ",
+
+    // Allocate new shadow space and realign the stack
+    "sub        rsp, 0x28               ",
+
+    // Call the Rust implementation
+    r"call      \ident                  ",
+
+    "add        rsp, 0x28               ",
+    "ret                                ",
+    ".endmacro                          ",
+);
+
+#[unsafe(naked)]
+extern "efiapi" fn install_multiple_protocol_interfaces_wrapper(handle: *mut Handle) -> Status {
+    core::arch::naked_asm!("wrap {func}", func = sym install_multiple_protocol_interfaces);
+}
+
+#[unsafe(naked)]
+extern "efiapi" fn uninstall_multiple_protocol_interfaces_wrapper(handle: Handle) -> Status {
+    core::arch::naked_asm!("wrap {func}", func = sym uninstall_multiple_protocol_interfaces);
 }
 
 /// Collects the protocol GUID and interface pointer pairs from the NULL terminated list at `p`.
@@ -1664,7 +1706,6 @@ unsafe fn parse_multiproto_varargs(p: *const *const ()) -> Option<BTreeMap<Guid,
     }
 }
 
-#[unsafe(no_mangle)]
 extern "efiapi" fn install_multiple_protocol_interfaces(
     handle: *mut Handle,
     p: *const *const (),
@@ -1734,7 +1775,6 @@ extern "efiapi" fn install_multiple_protocol_interfaces(
     Status::EFI_SUCCESS
 }
 
-#[unsafe(no_mangle)]
 extern "efiapi" fn uninstall_multiple_protocol_interfaces(
     handle: Handle,
     p: *const *const (),
